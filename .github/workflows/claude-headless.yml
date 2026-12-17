@@ -1,0 +1,49 @@
+name: Claude Code headless
+
+# Runs Claude Code non-interactively for AI testing tasks.
+# Needs the repository secret ANTHROPIC_API_KEY.
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Task for Claude
+        required: true
+        default: "Run the test suite, investigate any failure, and summarize the root cause."
+      max_turns:
+        description: Maximum agent turns
+        default: "20"
+
+permissions:
+  contents: read
+
+jobs:
+  claude:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Run Claude headless
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TASK: ${{ inputs.task }}
+          MAX_TURNS: ${{ inputs.max_turns }}
+        run: |
+          claude -p "$TASK" \
+            --output-format json \
+            --max-turns "$MAX_TURNS" \
+            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(bash scripts/run-feature-tests.sh:*)" \
+            | tee claude-result.json
+          jq -r '.result' claude-result.json >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: claude-result
+          path: claude-result.json
